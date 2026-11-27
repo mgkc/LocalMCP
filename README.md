@@ -42,7 +42,8 @@ extension LocalMCPConfiguration {
         name: "my-app",                                   // the server's id; the helper is "my-app-mcp"
         title: "My App",
         settingsDomain: "com.example.MyApp",              // the app's bundle id (or an app group, sandboxed)
-        socketFolder: .applicationSupport("My App"),      // or .appGroupContainer("TEAMID.com.example.myapp")
+        socketFolder: LocalMCPConfiguration.applicationSupport("My App"),
+        // sandboxed: LocalMCPConfiguration.appGroupContainer("TEAMID.com.example.myapp")
         defaultPort: 47_700,
         settingsLocation: "Settings ▸ General")
 }
@@ -88,7 +89,8 @@ await LocalMCPHelper.run(.app)   // with the same configuration, in a file both 
 
 Then make the app depend on it and copy its product into the app's `Contents/Helpers` (a Copy Files
 build phase to the Contents directory, subpath `Helpers`). Xcode signs it with the app. A sandboxed
-app puts both in an app group and uses `.appGroupContainer` and the group as `settingsDomain`.
+app puts both in an app group and uses `LocalMCPConfiguration.appGroupContainer(…)` and the group as
+`settingsDomain`.
 `localmcp-example-helper` in this package is a complete helper.
 
 ## Settings it keeps
