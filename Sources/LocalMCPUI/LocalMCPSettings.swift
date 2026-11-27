@@ -1,0 +1,101 @@
+import AppKit
+import LocalMCP
+import SwiftUI
+
+/// The server's part of an app's Settings, as rows for a `Form`: a switch for the Unix socket and
+/// one for localhost HTTP (both off is off), the port and token when HTTP is on, the command
+/// that adds it to Claude Code, and Claude Desktop's bundle.
+public struct LocalMCPSettings: View {
+    private let server: LocalMCPServer
+    private let heading: String
+    private let note: String?
+    private let bundle: ClaudeDesktopBundle?
+
+    @AppStorage private var socket: Bool
+    @AppStorage private var http: Bool
+    @AppStorage private var port: Int
+    @AppStorage private var token: String
+    @State private var bundleProblem: String?
+
+    /// `heading` says what turning it on lets assistants do ("Let AI assistants see open models");
+    /// `note`, under the command, what they can and can't change. Without `bundle`, no Claude Desktop row.
+    public init(server: LocalMCPServer, heading: String, note: String? = nil, bundle: ClaudeDesktopBundle? = nil) {
+        self.server = server
+        self.heading = heading
+        self.note = note
+        self.bundle = bundle
+        let store = server.configuration.defaults
+        _socket = AppStorage(wrappedValue: false, LocalMCPConfiguration.Key.socket, store: store)
+        _http = AppStorage(wrappedValue: false, LocalMCPConfiguration.Key.http, store: store)
+        _port = AppStorage(wrappedValue: Int(server.configuration.defaultPort), LocalMCPConfiguration.Key.port, store: store)
+        _token = AppStorage(wrappedValue: "", LocalMCPConfiguration.Key.token, store: store)
+    }
+
+    public var body: some View {
+        LabeledContent(heading + " (MCP)") {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Unix socket (Claude Code, Claude Desktop)", isOn: $socket)
+                    .onChange(of: socket) { server.update() }
+                status(running: server.socketRunning, on: socket, problem: server.socketProblem)
+                Toggle("Localhost HTTP (other tools)", isOn: $http)
+                    .onChange(of: http) { server.update() }
+                status(running: server.httpRunning, on: http, problem: server.httpProblem)
+            }
+        }
+        if http {
+            TextField("Port", value: $port, format: .number.grouping(.never))
+                .onSubmit { server.update() }
+            LabeledContent("Token") {
+                HStack {
+                    Text(token.prefix(8) + "…").monospaced()
+                    Button("Regenerate") { server.regenerateToken() }
+                }
+            }
+            .help("HTTP clients send it as a bearer token; the helper reads it itself")
+        }
+        if server.socketRunning || server.httpRunning {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Add it to Claude Code with:").font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    Text(server.claudeCommand).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(server.claudeCommand, forType: .string)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        if let bundle, let helper = server.helperPath {
+            LabeledContent("Claude Desktop") {
+                HStack {
+                    Button("Open in Claude Desktop") { run { try bundle.openInClaudeDesktop(helperPath: helper) } }
+                    Button("Save…") { run { try bundle.save(helperPath: helper) } }
+                }
+            }
+            if let bundleProblem {
+                Label(bundleProblem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func status(running: Bool, on: Bool, problem: String?) -> some View {
+        if let problem {
+            Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+        } else if on, running {
+            Text("On").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func run(_ action: () throws -> Void) {
+        do {
+            try action()
+            bundleProblem = nil
+        } catch {
+            bundleProblem = error.localizedDescription
+        }
+    }
+}
