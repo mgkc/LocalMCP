@@ -2,8 +2,9 @@ import AppKit
 import LocalMCP
 import SwiftUI
 
-/// The server's part of an app's Settings, as rows for a `Form`: a switch for the Unix socket and
-/// one for localhost HTTP (both off is off), the port and token when HTTP is on, the command
+/// The server's part of an app's Settings, as rows for a `Form`: two separate switches, each
+/// saying what it's for — the Unix socket the helper connects to, and localhost HTTP for other
+/// clients (either, both, or neither; both off is off) — the port and token when HTTP is on, the command
 /// that adds it to Claude Code, and Claude Desktop's bundle.
 public struct LocalMCPSettings: View {
     private let server: LocalMCPServer
@@ -34,11 +35,18 @@ public struct LocalMCPSettings: View {
     public var body: some View {
         LabeledContent(heading + " (MCP)") {
             VStack(alignment: .leading, spacing: 4) {
-                Toggle("Unix socket (Claude Code, Claude Desktop)", isOn: $socket)
-                    .onChange(of: socket) { server.update() }
+                Text("Two separate ways in. Turn on either or both.").font(.caption).foregroundStyle(.secondary)
+                Toggle(isOn: $socket) {
+                    Text("Through \(possessive(server.configuration.title)) helper (Claude Code, Claude Desktop)")
+                    Text("A private connection only your Mac account can use (a Unix socket). The assistant starts the helper, and the helper connects here.")
+                }
+                .onChange(of: socket) { server.update() }
                 status(running: server.socketRunning, on: socket, problem: server.socketProblem)
-                Toggle("Localhost HTTP (other tools)", isOn: $http)
-                    .onChange(of: http) { server.update() }
+                Toggle(isOn: $http) {
+                    Text("Over HTTP on this Mac (other assistants)")
+                    Text("For MCP clients that take a web address: \(server.endpoint). Only this Mac can reach it, and clients must send the token below.")
+                }
+                .onChange(of: http) { server.update() }
                 status(running: server.httpRunning, on: http, problem: server.httpProblem)
             }
         }
@@ -88,6 +96,11 @@ public struct LocalMCPSettings: View {
         } else if on, running {
             Text("On").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// "Signs' helper", "Model Primer's helper".
+    private func possessive(_ name: String) -> String {
+        name.hasSuffix("s") ? name + "'" : name + "'s"
     }
 
     private func run(_ action: () throws -> Void) {

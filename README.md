@@ -12,9 +12,11 @@ Claude Code ── stdio ──▶ <app>-mcp helper ── Unix socket ──▶
 other tools ───────────────────────────── localhost HTTP ──▶ app
 ```
 
-- **Unix socket, localhost HTTP, both, or neither**, each switched on in the app's Settings. The
+- **Unix socket, localhost HTTP, both, or neither**: two independent transports, each with its own
+  switch in the app's Settings, both off by default. Settings says what each is for (the helper
+  for Claude Code and Claude Desktop; HTTP for other clients that take a web address). The
   socket is the user's alone (mode 0600). HTTP listens on 127.0.0.1 only and requires a bearer token
-  plus a Host (and Origin) naming the server, against DNS rebinding. Off by default.
+  plus a Host (and Origin) naming the server, against DNS rebinding.
 - **The helper prefers the socket**, falls back to HTTP (reading the token itself), and when it
   can't connect it answers each request with why ("the app isn't running", "its server is off: turn
   it on in Settings"). `nc -U` would only fail.
