@@ -34,7 +34,7 @@ public enum LocalMCPHelper {
         let title = configuration.title
         explainForever(overridden || configuration.socketEnabled || configuration.httpEnabled
             ? "\(title) isn't running. Open it, then reconnect."
-            : "\(title)'s assistant server is off (or \(title) isn't running). Open \(title) and turn it on in "
+            : "\(configuration.possessiveTitle) assistant server is off (or \(title) isn't running). Open \(title) and turn it on in "
                 + "\(configuration.settingsLocation), then reconnect.")
     }
 

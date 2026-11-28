@@ -37,7 +37,7 @@ public struct LocalMCPSettings: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Two separate ways in. Turn on either or both.").font(.caption).foregroundStyle(.secondary)
                 Toggle(isOn: $socket) {
-                    Text("Through \(possessive(server.configuration.title)) helper (Claude Code, Claude Desktop)")
+                    Text("Through \(server.configuration.possessiveTitle) helper (Claude Code, Claude Desktop)")
                     Text("A private connection only your Mac account can use (a Unix socket). The assistant starts the helper, and the helper connects here.")
                 }
                 .onChange(of: socket) { server.update() }
@@ -96,11 +96,6 @@ public struct LocalMCPSettings: View {
         } else if on, running {
             Text("On").font(.caption).foregroundStyle(.secondary)
         }
-    }
-
-    /// "Signs' helper", "Model Primer's helper".
-    private func possessive(_ name: String) -> String {
-        name.hasSuffix("s") ? name + "'" : name + "'s"
     }
 
     private func run(_ action: () throws -> Void) {

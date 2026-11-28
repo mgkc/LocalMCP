@@ -43,6 +43,9 @@ public struct LocalMCPConfiguration: Sendable {
             ?? URL.homeDirectory.appending(path: "Library/Group Containers/\(group)", directoryHint: .isDirectory)
     }
 
+    /// The title as a possessive, for messages: "Model Primer's", "Signs'".
+    public var possessiveTitle: String { title.hasSuffix("s") ? title + "'" : title + "'s" }
+
     /// Where the Unix socket listens: what `nc -U` would take.
     public var socketPath: String { socketFolder.appending(path: "mcp.sock").path(percentEncoded: false) }
 
