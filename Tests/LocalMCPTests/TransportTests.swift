@@ -85,6 +85,50 @@ struct TransportTests {
         #expect(stat(path, &info) != 0, "the socket is gone; stopping twice is harmless")
     }
 
+    @Test("A second server leaves a socket another one is serving, which keeps answering")
+    func taken() async throws {
+        let path = temporarySocket()
+        let first = try MCPSocketServer(path: path, session: echoSession())
+        defer { first.stop() }
+        #expect(throws: MCPSocketServer.Taken.self) { try MCPSocketServer(path: path, session: echoSession()) }
+        let reply = try await Task.detached { () throws -> String in
+            let fd = try connectUnix(path)
+            defer { close(fd) }
+            var timeout = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let line = #"{"jsonrpc":"2.0","id":7,"method":"ping"}"# + "\n"
+            _ = Array(line.utf8).withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            var buffer = [UInt8](repeating: 0, count: 512)
+            let n = read(fd, &buffer, buffer.count)
+            return n > 0 ? String(decoding: buffer[..<n], as: UTF8.self) : ""
+        }.value
+        #expect(try decode(reply)["id"] == .number(7), "the first server still has the path")
+
+        // Once it stops, the path is free again.
+        first.stop()
+        let second = try MCPSocketServer(path: path, session: echoSession())
+        second.stop()
+    }
+
+    @Test("A socket file nothing answers on, as a crash leaves, is replaced")
+    func stale() throws {
+        let path = temporarySocket()
+        // Bind and close without unlinking: the file stays, nothing listens.
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8) + [0]) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        #expect(bound == 0)
+        close(fd)
+        #expect(FileManager.default.fileExists(atPath: path))
+
+        let server = try MCPSocketServer(path: path, session: echoSession())
+        server.stop()
+    }
+
     @Test("An idle client doesn't hold up the next one, as Claude Desktop's open chat connection did")
     func idleClient() async throws {
         let path = temporarySocket()

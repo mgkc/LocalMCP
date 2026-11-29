@@ -8,11 +8,20 @@ public protocol MCPListener: Sendable {
 }
 
 /// Listens on a Unix socket for assistants and gives each connection's lines to `session`.
-/// Only this user can connect: the socket is theirs alone (mode 0600). The last app to start
-/// takes the path; stopping removes it only if it's still this one's.
+/// Only this user can connect: the socket is theirs alone (mode 0600). A socket file nothing
+/// answers on (left by a crash) is replaced, but one another copy of the app is still serving is
+/// left alone (`Taken`): taking it over sent one copy's assistants to the other's windows, and
+/// left the path dead once the newer copy quit. Stopping removes the path only if it's still
+/// this one's.
 public final class MCPSocketServer: MCPListener {
     public struct Failure: LocalizedError {
         public var errorDescription: String?
+    }
+
+    /// Another server is answering at the path: another copy of the app, usually.
+    public struct Taken: LocalizedError {
+        public var path: String
+        public var errorDescription: String? { "Another copy of the app is already serving assistants at \(path)." }
     }
 
     public let path: String
@@ -26,7 +35,8 @@ public final class MCPSocketServer: MCPListener {
     private let clients = Clients()
     private let stopped = Mutex(false)
 
-    /// Starts listening at `path`, replacing whatever socket is there.
+    /// Starts listening at `path`, replacing a socket file nothing answers on; throws `Taken`
+    /// when another server answers there.
     public init(path: String, session: MCPSession) throws {
         self.path = path
         var address = sockaddr_un()
@@ -38,6 +48,7 @@ public final class MCPSocketServer: MCPListener {
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
 
+        if Self.answers(at: address) { throw Taken(path: path) }
         let listener = socket(AF_UNIX, SOCK_STREAM, 0)
         guard listener >= 0 else { throw Failure(errorDescription: "No socket: \(String(cString: strerror(errno)))") }
         unlink(path)
@@ -89,6 +100,18 @@ public final class MCPSocketServer: MCPListener {
         clients.open.withLock { $0.forEach { shutdown($0, SHUT_RDWR) } }
         var info = stat()
         if stat(path, &info) == 0, UInt64(info.st_ino) == inode { unlink(path) }
+    }
+
+    /// Whether a server accepts connections at `address` (a file there with nothing listening
+    /// refuses, which is what a crashed app leaves).
+    private static func answers(at address: sockaddr_un) -> Bool {
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probe >= 0 else { return false }
+        defer { close(probe) }
+        var address = address
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(probe, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        } == 0
     }
 
     /// Answers one client's lines, on that client's thread, until it hangs up.

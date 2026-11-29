@@ -84,6 +84,9 @@ public final class LocalMCPServer {
                 try FileManager.default.createDirectory(at: configuration.socketFolder, withIntermediateDirectories: true)
                 socket = try MCPSocketServer(path: socketPath, session: currentSession())
                 socketProblem = nil
+            } catch is MCPSocketServer.Taken {
+                let title = configuration.title
+                socketProblem = "Another copy of \(title) has the assistant connection. Quit it, then turn this off and on."
             } catch {
                 socketProblem = error.localizedDescription
             }
