@@ -71,4 +71,23 @@ struct HelperTests {
         #expect(first["id"] == .number(1))
         #expect(first["error"]?["message"]?.string?.contains("LocalMCP Example isn't running") == true)
     }
+
+    @Test("Not running but allowed: it starts the app, waits for its server, then bridges")
+    func startsTheApp() async throws {
+        let path = temporarySocket()
+        // `true` stands in for `open -a`; the server comes up a second later, as an app would.
+        async let replies = runHelper([ping, echo("after starting")], environment: ["LOCALMCP_SOCKET": path, "LOCALMCP_LAUNCH": "/usr/bin/true"])
+        try await Task.sleep(for: .seconds(1))
+        let server = try MCPSocketServer(path: path, session: echoSession())
+        defer { server.stop() }
+        let lines = try await replies
+        #expect(lines.count == 2, "\(lines)")
+        #expect(lines.last?.contains("after starting") == true)
+    }
+
+    @Test("If the app can't be started, each request says so")
+    func cantStart() async throws {
+        let replies = try await runHelper([ping], environment: ["LOCALMCP_SOCKET": temporarySocket(), "LOCALMCP_LAUNCH": "/usr/bin/false"])
+        #expect(try decode(replies.first)["error"]?["message"]?.string?.contains("Couldn't start LocalMCP Example") == true, "\(replies)")
+    }
 }

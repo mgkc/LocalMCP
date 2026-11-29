@@ -6,8 +6,8 @@ import LocalMCP
 // run the helper rather than `nc -U`: lines pass through unchanged both ways, over the socket if
 // it's on, else over localhost HTTP with the token. When it can't connect, it answers every
 // request with why (the app isn't running, or its server is off), where `nc` only fails and the
-// client says the server didn't start. It doesn't start the app (inside a sandbox, Launch
-// Services ignores it). An app's helper target is a background-only app, embedded in the app's
+// client says the server didn't start. If the app isn't running but a switch says assistants may
+// use it, it starts the app first and waits for its server (`launcher`). An app's helper target is a background-only app, embedded in the app's
 // `Contents/Helpers` and signed with it, whose `main.swift` is one call:
 //
 //     await LocalMCPHelper.run(configuration)
@@ -23,19 +23,76 @@ public enum LocalMCPHelper {
         let testToken = environment["LOCALMCP_TOKEN"]
         let overridden = socketPath != nil || testPort != nil
 
-        // The socket first: it's the app's own, no token to read.
-        if overridden ? socketPath != nil : configuration.socketEnabled, let fd = connect(socketPath ?? configuration.socketPath) {
-            bridge(fd)
-        }
         let port = testPort ?? configuration.port
-        if overridden ? testPort != nil : configuration.httpEnabled, localhostIsListening(port) {
-            await bridgeHTTP(port: port, title: configuration.title) { testToken ?? configuration.savedToken }
+        // Connects and bridges (never returning) if the app answers; returns if it doesn't.
+        func attempt() async {
+            // The socket first: it's the app's own, no token to read.
+            if overridden ? socketPath != nil : configuration.socketEnabled, let fd = connect(socketPath ?? configuration.socketPath) {
+                bridge(fd)
+            }
+            if overridden ? testPort != nil : configuration.httpEnabled, localhostIsListening(port) {
+                await bridgeHTTP(port: port, title: configuration.title) { testToken ?? configuration.savedToken }
+            }
         }
+        await attempt()
+
         let title = configuration.title
-        explainForever(overridden || configuration.socketEnabled || configuration.httpEnabled
+        let allowed = overridden || configuration.socketEnabled || configuration.httpEnabled
+        // Not answering, but a switch is on: the app isn't running, so start it and wait for its
+        // server. (Answering a client's first request with an error made Claude Desktop drop the
+        // server for the session.) With both switches off, assistants weren't let in: don't.
+        if allowed, let launch = launcher(environment) {
+            guard launch() else { explainForever("Couldn't start \(title). Open it, then reconnect.") }
+            log("started \(title); waiting for its assistant server")
+            for _ in 0..<50 {
+                try? await Task.sleep(for: .milliseconds(200))
+                await attempt()
+            }
+            explainForever("\(title) started, but its assistant server didn't answer. Check \(configuration.settingsLocation), then reconnect.")
+        }
+        explainForever(allowed
             ? "\(title) isn't running. Open it, then reconnect."
             : "\(configuration.possessiveTitle) assistant server is off (or \(title) isn't running). Open \(title) and turn it on in "
                 + "\(configuration.settingsLocation), then reconnect.")
+    }
+
+    /// How to start the app: `open -g -a` on the app this helper is inside (its own copy, not
+    /// another with the same bundle ID; in the background, so the client stays in front), or, for
+    /// tests, the command in `LOCALMCP_LAUNCH`. `nil` when the helper isn't inside an app. Launch
+    /// Services ignores NSWorkspace's launches from a sandboxed helper, but running `open` works
+    /// (tried in Signs, 2026-11-28).
+    private static func launcher(_ environment: [String: String]) -> (() -> Bool)? {
+        if let command = environment["LOCALMCP_LAUNCH"], !command.isEmpty {
+            return { run(URL(filePath: command), []) }
+        }
+        guard let app = enclosingApp else { return nil }
+        return { run(URL(filePath: "/usr/bin/open"), ["-g", "-a", app.path(percentEncoded: false)]) }
+    }
+
+    /// The app whose `Contents/Helpers` this helper is in.
+    private static var enclosingApp: URL? {
+        let helpers = Bundle.main.bundleURL.deletingLastPathComponent()
+        let contents = helpers.deletingLastPathComponent()
+        let app = contents.deletingLastPathComponent()
+        guard Bundle.main.bundleURL.pathExtension == "app", helpers.lastPathComponent == "Helpers",
+              contents.lastPathComponent == "Contents", app.pathExtension == "app" else { return nil }
+        return app
+    }
+
+    /// Runs `executable` to the end; whether it succeeded.
+    private static func run(_ executable: URL, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardOutput = FileHandle.standardError
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            log("couldn't run \(executable.path(percentEncoded: false)): \(error.localizedDescription)")
+            return false
+        }
     }
 
     private static func log(_ message: String) {

@@ -20,6 +20,11 @@ other tools ──────────────────────�
 - **The helper prefers the socket**, falls back to HTTP (reading the token itself), and when it
   can't connect it answers each request with why ("the app isn't running", "its server is off: turn
   it on in Settings"). `nc -U` would only fail.
+- **The helper starts the app** when it isn't running but a switch is on: `open -g -a` on the app it's
+  inside (its own copy; in the background), then it waits up to 10 seconds for the server. Both
+  switches off: it doesn't. (From a sandboxed helper, NSWorkspace's launches are ignored; `open` works.)
+- **One copy at a time on the socket:** a second copy of the app leaves a socket another copy is
+  serving and says so in Settings; a socket file nothing answers on (left by a crash) is replaced.
 - **Claude Desktop**: a button in Settings builds an `.mcpb` bundle naming the helper, which
   Claude Desktop installs on a double-click.
 - **Just enough MCP**: JSON-RPC 2.0 lines, `initialize`, `tools/list`, `tools/call`, `ping`;
