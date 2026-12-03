@@ -5,7 +5,10 @@ import SwiftUI
 /// The server's part of an app's Settings, as rows for a `Form`: two separate switches, each
 /// saying what it's for — the Unix socket the helper connects to, and localhost HTTP for other
 /// clients (either, both, or neither; both off is off) — the port and token when HTTP is on, the command
-/// that adds it to Claude Code, and Claude Desktop's bundle.
+/// that adds it to Claude Code, and Claude Desktop's bundle. Put them in a section of the app's own.
+/// The heading and each switch are rows of their own: the heading as a label beside the switches set
+/// the label column's width, and in a 460-point columns form it was clipped on the left and pushed
+/// the switches off the right.
 public struct LocalMCPSettings: View {
     private let server: LocalMCPServer
     private let heading: String
@@ -33,23 +36,23 @@ public struct LocalMCPSettings: View {
     }
 
     public var body: some View {
-        LabeledContent(heading + " (MCP)") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Two separate ways in. Turn on either or both.").font(.caption).foregroundStyle(.secondary)
-                Toggle(isOn: $socket) {
-                    Text("Through \(server.configuration.possessiveTitle) helper (Claude Code, Claude Desktop)")
-                    Text("A private connection only your Mac account can use (a Unix socket). The assistant starts the helper, and the helper connects here.")
-                }
-                .onChange(of: socket) { server.update() }
-                status(running: server.socketRunning, on: socket, problem: server.socketProblem)
-                Toggle(isOn: $http) {
-                    Text("Over HTTP on this Mac (other assistants)")
-                    Text("For MCP clients that take a web address: \(server.endpoint). Only this Mac can reach it, and clients must send the token below.")
-                }
-                .onChange(of: http) { server.update() }
-                status(running: server.httpRunning, on: http, problem: server.httpProblem)
-            }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(heading + " (MCP)")
+            Text("Two separate ways in. Turn on either or both.").font(.caption).foregroundStyle(.secondary)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        Toggle(isOn: $socket) {
+            Text("Through \(server.configuration.possessiveTitle) helper (Claude Code, Claude Desktop)")
+            Text("A private connection only your Mac account can use (a Unix socket). The assistant starts the helper, and the helper connects here.")
+        }
+        .onChange(of: socket) { server.update() }
+        status(running: server.socketRunning, on: socket, problem: server.socketProblem)
+        Toggle(isOn: $http) {
+            Text("Over HTTP on this Mac (other assistants)")
+            Text("For MCP clients that take a web address: \(server.endpoint). Only this Mac can reach it, and clients must send the token below.")
+        }
+        .onChange(of: http) { server.update() }
+        status(running: server.httpRunning, on: http, problem: server.httpProblem)
         if http {
             TextField("Port", value: $port, format: .number.grouping(.never))
                 .onSubmit { server.update() }
@@ -66,6 +69,7 @@ public struct LocalMCPSettings: View {
                 Text("Add it to Claude Code with:").font(.caption).foregroundStyle(.secondary)
                 HStack(alignment: .top) {
                     Text(server.claudeCommand).font(.caption.monospaced()).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Copy", systemImage: "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(server.claudeCommand, forType: .string)
@@ -73,7 +77,7 @@ public struct LocalMCPSettings: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                 }
-                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
         if let bundle, let helper = server.helperPath {
